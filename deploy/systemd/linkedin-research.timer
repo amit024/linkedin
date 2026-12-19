@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule LinkedIn renewable-energy posts three times weekly
+
+[Timer]
+OnCalendar=Mon,Wed,Fri *-*-* 10:00:00 Asia/Kolkata
+Persistent=true
+Unit=linkedin-research.service
+
+[Install]
+WantedBy=timers.target

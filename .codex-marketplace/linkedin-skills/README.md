@@ -211,6 +211,156 @@ one more step. For automatic reads, run the bundle in Claude Code with a `.env`.
 
 A typical creator running daily comment ops + a weekly engager-analytics sweep stays under $2/month, well inside the free tier.
 
+## Optional: renewable-energy research-to-article pipeline
+
+`scripts/research_to_article.py` collects public RSS/Atom feed entries, ranks
+recent renewable-energy leads, and saves a local research brief and article
+prompt. It does not crawl article pages, bypass access controls, or publish
+content. Feed titles and excerpts are leads, not independently verified facts.
+
+Run it from the repository root:
+
+```bash
+python scripts/research_to_article.py
+python scripts/research_to_article.py --topic "solar asset performance" --days 30
+python scripts/research_to_article.py --feed "NREL=https://example.org/feed.xml"
+```
+
+The built-in feed list covers pv magazine Global and India, Energy-Storage.news,
+and Utility Dive. Add feeds in a JSON file and pass `--config`; this replaces the
+built-in list:
+
+```json
+{
+  "feeds": [
+    {
+      "name": "Energy institution",
+      "url": "https://example.org/rss.xml",
+      "source_type": "institutional"
+    }
+  ]
+}
+```
+
+By default, output is saved under the gitignored `testing/research_pipeline/`:
+`pipeline.json` tracks discovered leads, `research-brief.md` lists the top five,
+and `article-draft-prompt.md` is ready to use with a writing assistant. To also
+request an article, the script uses a local FreeLLMAPI server at
+`http://localhost:3001/v1` with model `auto` by default. Set its unified API key
+as `RESEARCH_LLM_API_KEY` in the repository's gitignored `.env` file, or in the
+environment, then add `--draft`:
+
+```text
+RESEARCH_LLM_API_KEY=your-FreeLLMAPI-unified-key
+```
+
+For another OpenAI-compatible service, optionally override
+`RESEARCH_LLM_BASE_URL` and `RESEARCH_LLM_MODEL`. Non-local endpoints must use
+HTTPS. These settings do not alter the repository's existing credentials or
+FreeLLMAPI configuration. The script never prints API keys and never publishes
+or schedules a generated draft. Generated writing still requires human
+verification against original reports.
+
+### Generate and schedule a daily Publora feed post on Windows
+
+The optional Task Scheduler setup runs the feed collector daily, generates one
+short LinkedIn feed post, and schedules it in Publora for review ahead of its
+publication time. This explicitly opts out of per-post approval; it does not
+publish immediately. Configure `RESEARCH_LLM_API_KEY`, `PUBLORA_API_KEY`, and
+`LINKEDIN_PLATFORM_ID` in the repository's gitignored `.env` first; FreeLLMAPI
+must be running when the task executes.
+
+From the repository root, using the same virtual environment as your successful
+manual run, start the task at 10:00 and schedule the post for 11:00:
+
+```powershell
+python scripts/install_daily_research_task.py --time 10:00 --schedule-at 11:00
+```
+
+The task looks back seven days and uses the current Python interpreter. Both
+times use the computer's local time (set it to Asia/Kolkata for the requested
+11:00 IST schedule). Each run selects a recent lead not already used for a
+Publora post, generates a concise feed post, and schedules it for 11:00 that
+day. If run after 11:00, it schedules the next day's 11:00 slot. The returned
+Publora post ID and schedule are tracked in `testing/research_pipeline/pipeline.json`.
+The task asks the writing model whether an editorial illustration would add
+value. If so, it generates and attaches one through Pixfaro; it does not ask the
+image model to draw text, figures, or factual diagrams. Set `PIXFARO_TOKEN` in
+the same `.env` to enable generation. Pixfaro may charge for generated images.
+If an image is recommended but Pixfaro is unavailable or fails, the text draft
+is kept locally and no Publora post is created or scheduled. Review or cancel
+scheduled posts in Publora. To remove the recurring task:
+
+```powershell
+schtasks /Delete /TN LinkedInSkillsDailyPubloraDraft
+```
+
+For a one-off manual run, add `--image-if-useful` to the
+`research_to_article.py --draft --publora-draft` command. The Task Scheduler
+installer includes this option automatically.
+
+To create an unscheduled Publora draft instead, run without `--schedule-at`:
+
+```powershell
+python scripts/research_to_article.py --draft --publora-draft --days 7
+```
+
+The task handles feed posts, not native LinkedIn Articles. Draft and publish
+long-form Articles manually in LinkedIn; this workflow will not schedule or
+publish them. You can then separately create a feed-post promotion with the
+Article's LinkedIn URL and schedule that through Publora.
+
+### Schedule three posts per week on Ubuntu with systemd
+
+The VM timer runs the research pipeline at 10:00 Asia/Kolkata on Monday,
+Wednesday, and Friday. Each run schedules a text-only feed post in Publora for
+11:00 Asia/Kolkata. Scheduling opts out of per-post approval; posts may publish
+automatically unless you cancel them in Publora. Three posts weekly can use the
+full 15-post free monthly quota, leaving no room for other scheduled posts.
+
+Clone this repository to `~/linkedin`, install its Python dependencies, and
+create a private `.env` in the repository root:
+
+```bash
+cd ~/linkedin
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+umask 077
+cat > .env <<'EOF'
+RESEARCH_LLM_API_KEY=your-FreeLLMAPI-unified-key
+RESEARCH_LLM_BASE_URL=http://127.0.0.1:3001/v1
+PUBLORA_API_KEY=your-Publora-key
+LINKEDIN_PLATFORM_ID=linkedin-your-channel-id
+EOF
+chmod 600 .env
+```
+
+Keep `.env` on the VM only. FreeLLMAPI must be running on the same VM. Before
+enabling automation, test the credentials with an unscheduled Publora draft:
+
+```bash
+.venv/bin/python scripts/research_to_article.py --draft --publora-draft --days 7
+```
+
+Review the draft in Publora. Then install and enable the user timer:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/systemd/linkedin-research.service deploy/systemd/linkedin-research.timer ~/.config/systemd/user/
+sudo loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now linkedin-research.timer
+systemctl --user list-timers linkedin-research.timer
+```
+
+The service runs without image generation. To inspect its logs or stop the
+schedule:
+
+```bash
+journalctl --user -u linkedin-research.service
+systemctl --user disable --now linkedin-research.timer
+```
+
 ## Optional: auto-post with Publora
 
 By default, skills draft content for you to copy-paste into LinkedIn. If you want Claude Code or Codex to publish directly to your LinkedIn (and optionally to X, Threads, Instagram), connect Publora. It takes about 2 minutes.

@@ -1,0 +1,9 @@
+[Unit]
+Description=Generate and schedule a renewable-energy LinkedIn post
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/linkedin
+Environment=TZ=Asia/Kolkata
+UMask=0077
+ExecStart=%h/linkedin/.venv/bin/python %h/linkedin/scripts/research_to_article.py --draft --publora-draft --schedule-at 11:00 --days 7
